@@ -10,89 +10,165 @@
 
 import requests
 import streamlit as st
-import time
 
-key = st.secrets["rebrickableKey"]
 
-baseUrl = f"https://rebrickable.com/api/v3/lego/sets/?key={key}&page_size=1000"
+# --------------------------------------------------
+# DOWNLOAD LEGO DATA
+# --------------------------------------------------
 
-legoData = []
+@st.cache_data(ttl=86400)
+def get_lego_data(api_key):
+    """Download LEGO sets from Rebrickable and cache the results."""
 
-while baseUrl:
-    response = requests.get(baseUrl)
-    pageData = response.json()
-    for item in pageData["results"]:
-        legoData.append(item)
-    baseUrl = pageData["next"]
-    time.sleep(1)
-    
+    url = "https://rebrickable.com/api/v3/lego/sets/"
+    headers = {"Authorization": f"key {api_key}"}
+    params = {"page_size": 1000}
 
-st.header("Average number of pieces in Lego sets per year")
+    legoData = []
 
-if "minSelection" not in st.session_state:
-    st.session_state["minSelection"] = 1949
-if "maxSelection" not in st.session_state:
-    st.session_state["maxSelection"] = 2026
+    with requests.Session() as session:
+        while url:
+            response = session.get(
+                url,
+                headers=headers,
+                params=params,
+                timeout=30
+            )
 
-minSelection = st.selectbox("Select a minimum year", range(1949, st.session_state["maxSelection"] + 1), key = "minSelection")
-st.session_state["minYear"] = minSelection
-maxSelection = st.selectbox("Select a maximum year", range(minSelection, 2027), key = "maxSelection")
-st.session_state["maxYear"] = maxSelection
+            response.raise_for_status()
+            pageData = response.json()
+
+            legoData.extend(pageData["results"])
+
+            url = pageData["next"]
+            params = None
+
+    return legoData
+
+
+# Load the data
+st.title("LEGO Set Data Explorer")
+
+try:
+    with st.spinner("Loading LEGO set data..."):
+        key = st.secrets["REBRICKABLE_API_KEY"]
+        legoData = get_lego_data(key)
+
+except Exception as error:
+    st.error(f"Could not load LEGO data: {error}")
+    st.stop()
+
+
+# --------------------------------------------------
+# ORGANIZE DATA BY YEAR
+# --------------------------------------------------
 
 yearParts = {}
 yearCount = {}
 setsInYear = {}
 
-for i in legoData:
-    year = i["year"]
-    parts = i["num_parts"]
+for item in legoData:
+    year = item["year"]
+    parts = item["num_parts"]
+
     if year not in yearParts:
         yearParts[year] = 0
         yearCount[year] = 0
-    if year not in setsInYear:
         setsInYear[year] = []
-    setsInYear[year].append(i)
+
+    setsInYear[year].append(item)
     yearParts[year] += parts
     yearCount[year] += 1
 
-avgDict = {"Year": [], "Average Parts": []}
-for y in range(minSelection, maxSelection + 1):
-    if y in yearParts:
-        avg = yearParts[y] / yearCount[y]
-        avgDict["Year"].append(str(y))
-        avgDict["Average Parts"].append(avg)
+
+availableYears = sorted(yearParts.keys())
 
 
-st.line_chart(data=avgDict, x="Year", y="Average Parts", color=["#FF0000"])
+# --------------------------------------------------
+# CHART 1: AVERAGE PIECES PER YEAR
+# --------------------------------------------------
 
-st.header("Top 10 Lego sets by largest number of pieces released in a particular year")
-yearSelection = st.selectbox("Select a year", range(1949, 2027), key = "yearSelection")
-st.session_state["year"] = yearSelection
+st.header("Average Number of Pieces in LEGO Sets per Year")
 
-top10 = []
-top10Sorted = []
-top10Dict = {"Name": [], "Parts": []}
+col1, col2 = st.columns(2)
+
+with col1:
+    minSelection = st.selectbox(
+        "Select a minimum year",
+        availableYears,
+        index=0
+    )
+
+with col2:
+    validMaxYears = [
+        year for year in availableYears
+        if year >= minSelection
+    ]
+
+    maxSelection = st.selectbox(
+        "Select a maximum year",
+        validMaxYears,
+        index=len(validMaxYears) - 1
+    )
+
+
+avgDict = {
+    "Year": [],
+    "Average Parts": []
+}
+
+for year in availableYears:
+    if minSelection <= year <= maxSelection:
+        average = yearParts[year] / yearCount[year]
+
+        avgDict["Year"].append(str(year))
+        avgDict["Average Parts"].append(average)
+
+
+st.line_chart(
+    data=avgDict,
+    x="Year",
+    y="Average Parts",
+    color="#FF0000"
+)
+
+
+# --------------------------------------------------
+# CHART 2: TOP 10 LARGEST SETS BY YEAR
+# --------------------------------------------------
+
+st.header("Top 10 LEGO Sets by Number of Pieces")
+
+yearSelection = st.selectbox(
+    "Select a year",
+    availableYears,
+    index=len(availableYears) - 1,
+    key="yearSelection"
+)
 
 yearSets = setsInYear[yearSelection]
 
-for item in yearSets:
-    count = 0
-    for otherItem in yearSets:
-        if otherItem["num_parts"] > item["num_parts"]:
-            count += 1
-    if count < 10:
-        top10.append(item)
+# Sort sets from largest to smallest
+top10Sorted = sorted(
+    yearSets,
+    key=lambda item: item["num_parts"],
+    reverse=True
+)[:10]
 
-while len(top10) > 0:
-    maxSet = top10[0]
-    for item in top10:
-        if item["num_parts"] > maxSet["num_parts"]:
-            maxSet = item
-    top10Sorted.append(maxSet)
-    top10.remove(maxSet)
 
-for i in top10Sorted:
-    top10Dict["Name"].append(i["name"])
-    top10Dict["Parts"].append(i["num_parts"])
+top10Dict = {
+    "Name": [],
+    "Parts": []
+}
 
-st.bar_chart(top10Dict, x="Name", y="Parts", sort = False)
+for item in top10Sorted:
+    top10Dict["Name"].append(item["name"])
+    top10Dict["Parts"].append(item["num_parts"])
+
+
+st.bar_chart(
+    data=top10Dict,
+    x="Name",
+    y="Parts",
+    sort=False
+)
