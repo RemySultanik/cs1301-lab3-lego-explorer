@@ -26,5 +26,5 @@ Welcome to LEGO Set Explorer! Use the sidebar to explore LEGO set data and chat 
 1. **Home**: An introduction to the project and its pages.
 2. **Data Page**: Explore Rebrickable set data, compare average piece counts by year, and view the largest sets from a selected year.
 3. **Chatbot**: LEGO Bot, Chat with a LEGO companion about building ideas, techniques, and design inspiration. It does not look up live set details.
-4. **Agent**: To come in lab4
+4. **Agent**: A Gemini-powered LEGO agent that uses our own Python functions as tools to explore LEGO sets, compare themes, find the largest builds, and analyze release trends. The results panel displays the data it finds, along with every tool the agent calls to retrieve it.
 """)
